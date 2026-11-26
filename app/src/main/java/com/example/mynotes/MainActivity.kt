@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -94,7 +93,7 @@ fun NoteScreen() {
         modifier = Modifier
             .fillMaxSize()
             // цвет фона
-            .background(Color.Black)
+            .background(colorResource(R.color.background_dark_grey))
             .systemBarsPadding()
             .imePadding()
             .verticalScroll(scrollState)
@@ -123,7 +122,7 @@ fun NoteScreen() {
                 .bringIntoViewRequester(bringIntoViewRequester),
             textStyle = TextStyle(
                 // цвет текста
-                color = colorResource(id = R.color.text_red),
+                color = colorResource(id = R.color.text_yellow),
                 fontSize = 18.sp
             ),
             cursorBrush = SolidColor(colorResource(id = R.color.text_red))
