@@ -107,29 +107,40 @@ fun NoteScreen() {
         keyboardController?.hide()
     }
 
-    // Проверка и перестановка соседних заметок по реальному положению карточки на экране
+    // Проверка и перестановка соседних заметок без дребезга на высоких карточках
     fun checkAndSwapItems() {
         val currentId = draggedNoteId ?: return
         val currentIndex = notes.indexOfFirst { it.id == currentId }
         if (currentIndex == -1) return
 
-        val currentItemInfo = listState.layoutInfo.visibleItemsInfo
-            .firstOrNull { it.key == currentId } ?: return
+        val visibleItems = listState.layoutInfo.visibleItemsInfo
+        val currentItemInfo = visibleItems.firstOrNull { it.key == currentId } ?: return
 
-        // Реальная координата центра карточки с учетом пальца
+        // Реальная координата центра перетаскиваемой карточки на экране
         val visualTop = initialDraggedItemOffset + totalDragDeltaY
         val visualCenter = visualTop + currentItemInfo.size / 2f
 
-        val targetItemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-            item.key != currentId && visualCenter.toInt() in item.offset..(item.offset + item.size)
+        // 1. Проверяем движение ВНИЗ (сосед снизу)
+        val nextItemInfo = visibleItems.firstOrNull { it.index == currentIndex + 1 }
+        if (nextItemInfo != null) {
+            val nextCenter = nextItemInfo.offset + nextItemInfo.size / 2f
+            if (visualCenter > nextCenter) {
+                val movedItem = notes.removeAt(currentIndex)
+                notes.add(currentIndex + 1, movedItem)
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                return
+            }
         }
 
-        if (targetItemInfo != null) {
-            val targetIndex = targetItemInfo.index
-            if (targetIndex in notes.indices && targetIndex != currentIndex) {
+        // 2. Проверяем движение ВВЕРХ (сосед сверху)
+        val prevItemInfo = visibleItems.firstOrNull { it.index == currentIndex - 1 }
+        if (prevItemInfo != null) {
+            val prevCenter = prevItemInfo.offset + prevItemInfo.size / 2f
+            if (visualCenter < prevCenter) {
                 val movedItem = notes.removeAt(currentIndex)
-                notes.add(targetIndex, movedItem)
+                notes.add(currentIndex - 1, movedItem)
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                return
             }
         }
     }
