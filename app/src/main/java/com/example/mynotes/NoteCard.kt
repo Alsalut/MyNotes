@@ -19,7 +19,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
@@ -104,13 +103,11 @@ fun NoteCard(
                     },
                     shape = RoundedCornerShape(10.dp)
                 )
-                // Обработка обычного клика
                 .pointerInput(note.id) {
                     detectTapGestures(
                         onTap = { onCardClick() }
                     )
                 }
-                // Обработка долгого нажатия (открытие меню) + перетаскивания
                 .pointerInput(note.id) {
                     detectDragGesturesAfterLongPress(
                         onDragStart = {
@@ -204,7 +201,7 @@ fun NoteCard(
             }
         }
 
-        // Всплывающее меню со значками
+        // Всплывающее меню со значками (Копировать, Поделиться, Удалить)
         DropdownMenu(
             expanded = isMenuOpen,
             onDismissRequest = onDismissMenu,
@@ -214,21 +211,7 @@ fun NoteCard(
                 modifier = Modifier.padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // 1. Две полоски (подсказка и активация перетаскивания)
-                IconButton(
-                    onClick = {
-                        onDismissMenu()
-                        onDragStart()
-                    }
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DragHandle,
-                        contentDescription = "Переместить",
-                        tint = textYellow
-                    )
-                }
-
-                // 2. Копировать
+                // 1. Копировать
                 IconButton(onClick = onCopy) {
                     Icon(
                         imageVector = Icons.Default.ContentCopy,
@@ -237,7 +220,7 @@ fun NoteCard(
                     )
                 }
 
-                // 3. Поделиться
+                // 2. Поделиться
                 IconButton(onClick = onShare) {
                     Icon(
                         imageVector = Icons.Default.Share,
@@ -246,7 +229,7 @@ fun NoteCard(
                     )
                 }
 
-                // 4. Удалить
+                // 3. Удалить
                 IconButton(onClick = onDelete) {
                     Icon(
                         imageVector = Icons.Default.Delete,

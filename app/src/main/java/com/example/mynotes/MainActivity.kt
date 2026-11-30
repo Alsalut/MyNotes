@@ -88,9 +88,10 @@ fun NoteScreen() {
     var activeMenuNoteId by remember { mutableStateOf<String?>(null) }
     var editingNoteId by remember { mutableStateOf<String?>(null) }
 
-    // Состояния для перетаскивания заметок пальцем
+    // Состояния для точного перетаскивания заметок
     var draggedNoteId by remember { mutableStateOf<String?>(null) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var initialDraggedItemOffset by remember { mutableFloatStateOf(0f) }
+    var totalDragDeltaY by remember { mutableFloatStateOf(0f) }
 
     fun finishEditing() {
         val currentId = editingNoteId
@@ -106,7 +107,7 @@ fun NoteScreen() {
         keyboardController?.hide()
     }
 
-    // Функция перестановки карточек при перетаскивании
+    // Проверка и перестановка соседних заметок по реальному положению карточки на экране
     fun checkAndSwapItems() {
         val currentId = draggedNoteId ?: return
         val currentIndex = notes.indexOfFirst { it.id == currentId }
@@ -115,10 +116,12 @@ fun NoteScreen() {
         val currentItemInfo = listState.layoutInfo.visibleItemsInfo
             .firstOrNull { it.key == currentId } ?: return
 
-        val currentCenter = currentItemInfo.offset + currentItemInfo.size / 2f + dragOffsetY
+        // Реальная координата центра карточки с учетом пальца
+        val visualTop = initialDraggedItemOffset + totalDragDeltaY
+        val visualCenter = visualTop + currentItemInfo.size / 2f
 
         val targetItemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-            item.key != currentId && currentCenter.toInt() in item.offset..(item.offset + item.size)
+            item.key != currentId && visualCenter.toInt() in item.offset..(item.offset + item.size)
         }
 
         if (targetItemInfo != null) {
@@ -126,13 +129,12 @@ fun NoteScreen() {
             if (targetIndex in notes.indices && targetIndex != currentIndex) {
                 val movedItem = notes.removeAt(currentIndex)
                 notes.add(targetIndex, movedItem)
-                dragOffsetY += (currentItemInfo.offset - targetItemInfo.offset)
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             }
         }
     }
 
-    // Автопрокрутка списка у верхнего и нижнего краев при перетаскивании
+    // Автопрокрутка списка у краев экрана без потери контакта с карточкой
     LaunchedEffect(draggedNoteId) {
         val currentId = draggedNoteId ?: return@LaunchedEffect
         while (isActive) {
@@ -142,29 +144,28 @@ fun NoteScreen() {
             if (currentItemInfo != null) {
                 val viewportTop = listState.layoutInfo.viewportStartOffset
                 val viewportBottom = listState.layoutInfo.viewportEndOffset
-                val edgeThreshold =
-                    160f // Зона у края экрана (в пикселях), где включается прокрутка
+                val edgeThreshold = 160f
 
-                val itemTop = currentItemInfo.offset + dragOffsetY
-                val itemBottom = itemTop + currentItemInfo.size
+                val visualTop = initialDraggedItemOffset + totalDragDeltaY
+                val visualBottom = visualTop + currentItemInfo.size
 
                 val scrollDelta = when {
-                    itemTop < viewportTop + edgeThreshold -> {
+                    visualTop < viewportTop + edgeThreshold -> {
                         val intensity =
-                            ((viewportTop + edgeThreshold - itemTop) / edgeThreshold).coerceIn(
+                            ((viewportTop + edgeThreshold - visualTop) / edgeThreshold).coerceIn(
                                 0f,
                                 1f
                             )
-                        -22f * intensity
+                        -24f * intensity
                     }
 
-                    itemBottom > viewportBottom - edgeThreshold -> {
+                    visualBottom > viewportBottom - edgeThreshold -> {
                         val intensity =
-                            ((itemBottom - (viewportBottom - edgeThreshold)) / edgeThreshold).coerceIn(
+                            ((visualBottom - (viewportBottom - edgeThreshold)) / edgeThreshold).coerceIn(
                                 0f,
                                 1f
                             )
-                        22f * intensity
+                        24f * intensity
                     }
 
                     else -> 0f
@@ -177,7 +178,7 @@ fun NoteScreen() {
                     }
                 }
             }
-            delay(16) // ~60 кадров в секунду
+            delay(16)
         }
     }
 
@@ -243,6 +244,21 @@ fun NoteScreen() {
             ) { index, note ->
                 val isDragging = draggedNoteId == note.id
 
+                // Вычисляем точное смещение относительно текущей позиции элемента в LazyColumn
+                val currentItemOffset = if (isDragging) {
+                    listState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.key == note.id }
+                        ?.offset?.toFloat() ?: initialDraggedItemOffset
+                } else {
+                    0f
+                }
+
+                val exactTranslationY = if (isDragging) {
+                    (initialDraggedItemOffset + totalDragDeltaY) - currentItemOffset
+                } else {
+                    0f
+                }
+
                 NoteCard(
                     index = index,
                     note = note,
@@ -252,7 +268,7 @@ fun NoteScreen() {
                     modifier = Modifier
                         .zIndex(if (isDragging) 1f else 0f)
                         .graphicsLayer {
-                            translationY = if (isDragging) dragOffsetY else 0f
+                            translationY = exactTranslationY
                             scaleX = if (isDragging) 1.03f else 1f
                             scaleY = if (isDragging) 1.03f else 1f
                         },
@@ -271,12 +287,15 @@ fun NoteScreen() {
                     },
                     onDragStart = {
                         finishEditing()
+                        val itemInfo = listState.layoutInfo.visibleItemsInfo
+                            .firstOrNull { it.key == note.id }
+                        initialDraggedItemOffset = itemInfo?.offset?.toFloat() ?: 0f
+                        totalDragDeltaY = 0f
                         draggedNoteId = note.id
-                        dragOffsetY = 0f
                     },
                     onDrag = { deltaY ->
-                        dragOffsetY += deltaY
-                        if (kotlin.math.abs(dragOffsetY) > 15f) {
+                        totalDragDeltaY += deltaY
+                        if (kotlin.math.abs(totalDragDeltaY) > 15f) {
                             activeMenuNoteId = null
                         }
                         checkAndSwapItems()
@@ -286,7 +305,7 @@ fun NoteScreen() {
                             storage.saveNotes(notes)
                         }
                         draggedNoteId = null
-                        dragOffsetY = 0f
+                        totalDragDeltaY = 0f
                     },
                     onDismissMenu = { activeMenuNoteId = null },
                     onTextChange = { updatedText ->
