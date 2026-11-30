@@ -107,7 +107,7 @@ fun NoteScreen() {
         keyboardController?.hide()
     }
 
-    // Проверка и перестановка соседних заметок без дребезга на высоких карточках
+    // Проверка и перестановка соседних заметок без дребезга и срыва на 1-м месте
     fun checkAndSwapItems() {
         val currentId = draggedNoteId ?: return
         val currentIndex = notes.indexOfFirst { it.id == currentId }
@@ -116,7 +116,6 @@ fun NoteScreen() {
         val visibleItems = listState.layoutInfo.visibleItemsInfo
         val currentItemInfo = visibleItems.firstOrNull { it.key == currentId } ?: return
 
-        // Реальная координата центра перетаскиваемой карточки на экране
         val visualTop = initialDraggedItemOffset + totalDragDeltaY
         val visualCenter = visualTop + currentItemInfo.size / 2f
 
@@ -128,6 +127,13 @@ fun NoteScreen() {
                 val movedItem = notes.removeAt(currentIndex)
                 notes.add(currentIndex + 1, movedItem)
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+
+                // Если уходим с самого первого места — удерживаем список от скачка
+                if (currentIndex == 0) {
+                    coroutineScope.launch {
+                        listState.scrollToItem(0, 0)
+                    }
+                }
                 return
             }
         }
@@ -140,6 +146,13 @@ fun NoteScreen() {
                 val movedItem = notes.removeAt(currentIndex)
                 notes.add(currentIndex - 1, movedItem)
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+
+                // Если встали на самое первое место — фиксируем список на начале, чтобы он не уезжал вниз
+                if (currentIndex - 1 == 0) {
+                    coroutineScope.launch {
+                        listState.scrollToItem(0, 0)
+                    }
+                }
                 return
             }
         }
