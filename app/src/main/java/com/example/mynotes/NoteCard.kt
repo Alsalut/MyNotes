@@ -5,7 +5,8 @@ package com.example.mynotes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
@@ -38,6 +40,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -61,6 +64,9 @@ fun NoteCard(
     textRed: Color,
     onCardClick: () -> Unit,
     onCardLongClick: () -> Unit,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
     onDismissMenu: () -> Unit,
     onTextChange: (String) -> Unit,
     onCopy: () -> Unit,
@@ -98,13 +104,32 @@ fun NoteCard(
                     },
                     shape = RoundedCornerShape(10.dp)
                 )
-                .combinedClickable(
-                    onClick = onCardClick,
-                    onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onCardLongClick()
-                    }
-                )
+                // Обработка обычного клика
+                .pointerInput(note.id) {
+                    detectTapGestures(
+                        onTap = { onCardClick() }
+                    )
+                }
+                // Обработка долгого нажатия (открытие меню) + перетаскивания
+                .pointerInput(note.id) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onCardLongClick()
+                            onDragStart()
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            onDrag(dragAmount.y)
+                        },
+                        onDragEnd = {
+                            onDragEnd()
+                        },
+                        onDragCancel = {
+                            onDragEnd()
+                        }
+                    )
+                }
                 .padding(14.dp),
             verticalAlignment = Alignment.Top
         ) {
@@ -121,7 +146,6 @@ fun NoteCard(
             if (isEditing) {
                 val focusRequester = remember { FocusRequester() }
 
-                // Инициализируем TextFieldValue с курсором строго в конце текста
                 var textFieldValue by remember {
                     mutableStateOf(
                         TextFieldValue(
@@ -131,7 +155,6 @@ fun NoteCard(
                     )
                 }
 
-                // Синхронизируем, если текст изменился извне
                 LaunchedEffect(note.text) {
                     if (textFieldValue.text != note.text) {
                         textFieldValue = textFieldValue.copy(
@@ -143,7 +166,6 @@ fun NoteCard(
 
                 LaunchedEffect(Unit) {
                     focusRequester.requestFocus()
-                    // Небольшая задержка, чтобы клавиатура успела открыться, и экран поднял заметку
                     delay(150)
                     bringIntoViewRequester.bringIntoView()
                 }
@@ -153,13 +175,11 @@ fun NoteCard(
                     onValueChange = { newValue ->
                         textFieldValue = newValue
                         onTextChange(newValue.text)
-                        // Поднимаем заметку из-под клавиатуры при росте текста
                         coroutineScope.launch {
                             bringIntoViewRequester.bringIntoView()
                         }
                     },
                     onTextLayout = { layoutResult ->
-                        // Дополнительно следим за позицией курсора при переносе строк
                         val cursorRect = layoutResult.getCursorRect(textFieldValue.selection.end)
                         coroutineScope.launch {
                             bringIntoViewRequester.bringIntoView(cursorRect)
@@ -184,7 +204,7 @@ fun NoteCard(
             }
         }
 
-        // Всплывающее меню со значками (без стрелки вверх)
+        // Всплывающее меню со значками
         DropdownMenu(
             expanded = isMenuOpen,
             onDismissRequest = onDismissMenu,
@@ -194,7 +214,21 @@ fun NoteCard(
                 modifier = Modifier.padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // 1. Копировать
+                // 1. Две полоски (подсказка и активация перетаскивания)
+                IconButton(
+                    onClick = {
+                        onDismissMenu()
+                        onDragStart()
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DragHandle,
+                        contentDescription = "Переместить",
+                        tint = textYellow
+                    )
+                }
+
+                // 2. Копировать
                 IconButton(onClick = onCopy) {
                     Icon(
                         imageVector = Icons.Default.ContentCopy,
@@ -203,7 +237,7 @@ fun NoteCard(
                     )
                 }
 
-                // 2. Поделиться
+                // 3. Поделиться
                 IconButton(onClick = onShare) {
                     Icon(
                         imageVector = Icons.Default.Share,
@@ -212,7 +246,7 @@ fun NoteCard(
                     )
                 }
 
-                // 3. Удалить
+                // 4. Удалить
                 IconButton(onClick = onDelete) {
                     Icon(
                         imageVector = Icons.Default.Delete,

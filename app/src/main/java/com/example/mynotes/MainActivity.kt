@@ -13,7 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +35,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -46,7 +47,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -54,6 +54,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -102,6 +104,81 @@ fun NoteScreen() {
         }
         focusManager.clearFocus()
         keyboardController?.hide()
+    }
+
+    // Функция перестановки карточек при перетаскивании
+    fun checkAndSwapItems() {
+        val currentId = draggedNoteId ?: return
+        val currentIndex = notes.indexOfFirst { it.id == currentId }
+        if (currentIndex == -1) return
+
+        val currentItemInfo = listState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.key == currentId } ?: return
+
+        val currentCenter = currentItemInfo.offset + currentItemInfo.size / 2f + dragOffsetY
+
+        val targetItemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+            item.key != currentId && currentCenter.toInt() in item.offset..(item.offset + item.size)
+        }
+
+        if (targetItemInfo != null) {
+            val targetIndex = targetItemInfo.index
+            if (targetIndex in notes.indices && targetIndex != currentIndex) {
+                val movedItem = notes.removeAt(currentIndex)
+                notes.add(targetIndex, movedItem)
+                dragOffsetY += (currentItemInfo.offset - targetItemInfo.offset)
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+    }
+
+    // Автопрокрутка списка у верхнего и нижнего краев при перетаскивании
+    LaunchedEffect(draggedNoteId) {
+        val currentId = draggedNoteId ?: return@LaunchedEffect
+        while (isActive) {
+            val currentItemInfo = listState.layoutInfo.visibleItemsInfo
+                .firstOrNull { it.key == currentId }
+
+            if (currentItemInfo != null) {
+                val viewportTop = listState.layoutInfo.viewportStartOffset
+                val viewportBottom = listState.layoutInfo.viewportEndOffset
+                val edgeThreshold =
+                    160f // Зона у края экрана (в пикселях), где включается прокрутка
+
+                val itemTop = currentItemInfo.offset + dragOffsetY
+                val itemBottom = itemTop + currentItemInfo.size
+
+                val scrollDelta = when {
+                    itemTop < viewportTop + edgeThreshold -> {
+                        val intensity =
+                            ((viewportTop + edgeThreshold - itemTop) / edgeThreshold).coerceIn(
+                                0f,
+                                1f
+                            )
+                        -22f * intensity
+                    }
+
+                    itemBottom > viewportBottom - edgeThreshold -> {
+                        val intensity =
+                            ((itemBottom - (viewportBottom - edgeThreshold)) / edgeThreshold).coerceIn(
+                                0f,
+                                1f
+                            )
+                        22f * intensity
+                    }
+
+                    else -> 0f
+                }
+
+                if (scrollDelta != 0f) {
+                    val consumed = listState.scrollBy(scrollDelta)
+                    if (consumed != 0f) {
+                        checkAndSwapItems()
+                    }
+                }
+            }
+            delay(16) // ~60 кадров в секунду
+        }
     }
 
     val bgColor = colorResource(R.color.background_dark_grey)
@@ -156,71 +233,6 @@ fun NoteScreen() {
                     finishEditing()
                     activeMenuNoteId = null
                 }
-                // Обработка перетаскивания после долгого нажатия
-                .pointerInput(Unit) {
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { offset ->
-                            val hitItem =
-                                listState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-                                    offset.y.toInt() in item.offset..(item.offset + item.size)
-                                }
-                            if (hitItem != null) {
-                                finishEditing()
-                                draggedNoteId = hitItem.key as? String
-                                dragOffsetY = 0f
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            }
-                        },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            val currentId = draggedNoteId ?: return@detectDragGesturesAfterLongPress
-                            dragOffsetY += dragAmount.y
-
-                            // Если пользователь начал двигать палец — закрываем всплывающее меню
-                            if (kotlin.math.abs(dragOffsetY) > 15f) {
-                                activeMenuNoteId = null
-                            }
-
-                            val currentIndex = notes.indexOfFirst { it.id == currentId }
-                            if (currentIndex == -1) return@detectDragGesturesAfterLongPress
-
-                            val currentItemInfo = listState.layoutInfo.visibleItemsInfo
-                                .firstOrNull { it.key == currentId }
-                                ?: return@detectDragGesturesAfterLongPress
-
-                            val currentCenter =
-                                currentItemInfo.offset + currentItemInfo.size / 2f + dragOffsetY
-
-                            // Проверяем, пересекли ли мы соседнюю заметку
-                            val targetItemInfo =
-                                listState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-                                    item.key != currentId && currentCenter.toInt() in item.offset..(item.offset + item.size)
-                                }
-
-                            if (targetItemInfo != null) {
-                                val targetIndex = targetItemInfo.index
-                                if (targetIndex in notes.indices && targetIndex != currentIndex) {
-                                    val movedItem = notes.removeAt(currentIndex)
-                                    notes.add(targetIndex, movedItem)
-                                    // Компенсируем смещение, чтобы карточка оставалась строго под пальцем
-                                    dragOffsetY += (currentItemInfo.offset - targetItemInfo.offset)
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                            }
-                        },
-                        onDragEnd = {
-                            if (draggedNoteId != null) {
-                                storage.saveNotes(notes)
-                            }
-                            draggedNoteId = null
-                            dragOffsetY = 0f
-                        },
-                        onDragCancel = {
-                            draggedNoteId = null
-                            dragOffsetY = 0f
-                        }
-                    )
-                }
                 .padding(horizontal = 16.dp),
             contentPadding = PaddingValues(top = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -256,6 +268,25 @@ fun NoteScreen() {
                     onCardLongClick = {
                         finishEditing()
                         activeMenuNoteId = if (activeMenuNoteId == note.id) null else note.id
+                    },
+                    onDragStart = {
+                        finishEditing()
+                        draggedNoteId = note.id
+                        dragOffsetY = 0f
+                    },
+                    onDrag = { deltaY ->
+                        dragOffsetY += deltaY
+                        if (kotlin.math.abs(dragOffsetY) > 15f) {
+                            activeMenuNoteId = null
+                        }
+                        checkAndSwapItems()
+                    },
+                    onDragEnd = {
+                        if (draggedNoteId != null) {
+                            storage.saveNotes(notes)
+                        }
+                        draggedNoteId = null
+                        dragOffsetY = 0f
                     },
                     onDismissMenu = { activeMenuNoteId = null },
                     onTextChange = { updatedText ->
