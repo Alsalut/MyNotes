@@ -11,6 +11,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
@@ -268,7 +269,6 @@ fun NoteScreen() {
             ) { index, note ->
                 val isDragging = draggedNoteId == note.id
 
-                // Вычисляем точное смещение относительно текущей позиции элемента в LazyColumn
                 val currentItemOffset = if (isDragging) {
                     listState.layoutInfo.visibleItemsInfo
                         .firstOrNull { it.key == note.id }
@@ -283,13 +283,22 @@ fun NoteScreen() {
                     0f
                 }
 
+                // Применяем анимацию только к карточкам, которые не удерживаются пальцем
+                val itemModifier = if (isDragging) {
+                    Modifier
+                } else {
+                    Modifier.animateItem(
+                        placementSpec = tween(durationMillis = 220)
+                    )
+                }
+
                 NoteCard(
                     index = index,
                     note = note,
                     isMenuOpen = activeMenuNoteId == note.id,
                     isEditing = editingNoteId == note.id,
                     isDragging = isDragging,
-                    modifier = Modifier
+                    modifier = itemModifier
                         .zIndex(if (isDragging) 1f else 0f)
                         .graphicsLayer {
                             translationY = exactTranslationY
@@ -298,6 +307,7 @@ fun NoteScreen() {
                         },
                     textYellow = textYellow,
                     textRed = textRed,
+                    // ... остальные параметры без изменений
                     onCardClick = {
                         if (editingNoteId != note.id) {
                             finishEditing()
