@@ -1,7 +1,9 @@
 package com.example.mynotes.ui.components
 
 // без тяжелых иконок, использует локальный вектор CopyIcon
+// сворачивание текста до 3 строк с ... и отслеживанием переполнения
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -45,6 +47,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.mynotes.model.NoteItem
 import com.example.mynotes.ui.theme.CardOverlayActive
@@ -60,9 +63,10 @@ fun NoteCard(
     note: NoteItem,
     isMenuOpen: Boolean,
     isEditing: Boolean,
+    isExpanded: Boolean,
     isDragging: Boolean,
     modifier: Modifier = Modifier,
-    onCardClick: () -> Unit,
+    onCardClick: (isTextOverflowing: Boolean) -> Unit,
     onCardLongClick: () -> Unit,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
@@ -76,6 +80,8 @@ fun NoteCard(
     val haptic = LocalHapticFeedback.current
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val coroutineScope = rememberCoroutineScope()
+
+    var isTextOverflowing by remember(note.id, note.text) { mutableStateOf(false) }
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val errorColor = MaterialTheme.colorScheme.error
@@ -103,8 +109,9 @@ fun NoteCard(
                 .clip(RoundedCornerShape(10.dp))
                 .background(cardBackground)
                 .border(width = 1.dp, color = borderColor, shape = RoundedCornerShape(10.dp))
-                .pointerInput(note.id) {
-                    detectTapGestures(onTap = { onCardClick() })
+                .animateContentSize()
+                .pointerInput(note.id, isTextOverflowing) {
+                    detectTapGestures(onTap = { onCardClick(isTextOverflowing) })
                 }
                 .pointerInput(note.id) {
                     detectDragGesturesAfterLongPress(
@@ -183,6 +190,13 @@ fun NoteCard(
                     text = note.text.ifEmpty { "Нажмите, чтобы ввести текст..." },
                     color = if (note.text.isEmpty()) primaryColor.copy(alpha = 0.4f) else primaryColor,
                     style = MaterialTheme.typography.bodyLarge,
+                    maxLines = if (isExpanded) Int.MAX_VALUE else 3,
+                    overflow = if (isExpanded) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    onTextLayout = { layoutResult ->
+                        if (!isExpanded) {
+                            isTextOverflowing = layoutResult.hasVisualOverflow
+                        }
+                    },
                     modifier = Modifier.weight(1f)
                 )
             }

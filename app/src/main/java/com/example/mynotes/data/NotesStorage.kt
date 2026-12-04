@@ -1,6 +1,7 @@
 package com.example.mynotes.data
 
 // Работа с памятью
+// добавлено сохранение выбранного режима запуска
 
 import android.content.Context
 import androidx.core.content.edit
@@ -11,7 +12,11 @@ import org.json.JSONObject
 class NotesStorage(context: Context) {
     private val sharedPrefs = context.getSharedPreferences("my_notes_storage", Context.MODE_PRIVATE)
 
-    // Загрузка списка заметок
+    // Сохранение и загрузка выбранного сценария запуска
+    var isQuickNoteMode: Boolean
+        get() = sharedPrefs.getBoolean("is_quick_note_mode", false)
+        set(value) = sharedPrefs.edit { putBoolean("is_quick_note_mode", value) }
+
     fun loadNotes(): List<NoteItem> {
         val loadedList = mutableListOf<NoteItem>()
         val jsonString = sharedPrefs.getString("notes_list_json", null)
@@ -21,13 +26,11 @@ class NotesStorage(context: Context) {
             for (i in 0 until jsonArray.length()) {
                 val obj = jsonArray.getJSONObject(i)
                 val text = obj.getString("text")
-                // Защита от пустых блоков при аварийном закрытии
                 if (text.isNotBlank()) {
                     loadedList.add(NoteItem(id = obj.getString("id"), text = text))
                 }
             }
         } else {
-            // Миграция из самой первой версии приложения
             val oldText = sharedPrefs.getString("saved_note", "") ?: ""
             if (oldText.isNotBlank()) {
                 oldText.lines()
@@ -39,7 +42,6 @@ class NotesStorage(context: Context) {
         return loadedList
     }
 
-    // Сохранение списка заметок
     fun saveNotes(notes: List<NoteItem>) {
         val jsonArray = JSONArray()
         notes.forEach { note ->

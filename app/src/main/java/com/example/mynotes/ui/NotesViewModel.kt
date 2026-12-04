@@ -1,6 +1,7 @@
 package com.example.mynotes.ui
 
 // вся логика управления данными, сортировкой и сохранением
+// добавлена логика развёрнутой карточки и режимов старта
 
 import android.app.Application
 import androidx.compose.runtime.getValue
@@ -19,26 +20,59 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         addAll(storage.loadNotes())
     }
 
+    var isQuickNoteMode by mutableStateOf(storage.isQuickNoteMode)
+        private set
+
     var activeMenuNoteId by mutableStateOf<String?>(null)
         private set
 
     var editingNoteId by mutableStateOf<String?>(null)
         private set
 
-    fun addNewNote(): Int {
-        finishEditing()
-        val newNote = NoteItem(text = "")
-        notes.add(newNote)
-        editingNoteId = newNote.id
-        activeMenuNoteId = null
-        return notes.lastIndex
+    var expandedNoteId by mutableStateOf<String?>(null)
+        private set
+
+    init {
+        // Если включён режим «Быстрая заметка», сразу создаём пустую карточку сверху
+        if (isQuickNoteMode) {
+            val newNote = NoteItem(text = "")
+            notes.add(0, newNote)
+            editingNoteId = newNote.id
+        }
     }
 
-    fun startEditing(noteId: String) {
+    fun toggleLaunchMode() {
+        isQuickNoteMode = !isQuickNoteMode
+        storage.isQuickNoteMode = isQuickNoteMode
+    }
+
+    fun addNewNote(): Int {
+        finishEditing()
+        expandedNoteId = null
+        val newNote = NoteItem(text = "")
+        // В режиме быстрой заметки добавляем в начало, иначе в конец
+        val targetIndex = if (isQuickNoteMode) 0 else notes.size
+        notes.add(targetIndex, newNote)
+        editingNoteId = newNote.id
+        activeMenuNoteId = null
+        return targetIndex
+    }
+
+    fun handleCardClick(noteId: String, isTextOverflowing: Boolean) {
+        activeMenuNoteId = null
+
+        // Если текст обрезан и карточка ещё не развёрнута — сначала разворачиваем её
+        if (isTextOverflowing && expandedNoteId != noteId && editingNoteId != noteId) {
+            finishEditing()
+            expandedNoteId = noteId
+            return
+        }
+
+        // Если карточка уже развёрнута или помещается целиком — открываем редактирование
         if (editingNoteId != noteId) {
             finishEditing()
         }
-        activeMenuNoteId = null
+        expandedNoteId = noteId
         editingNoteId = noteId
     }
 
@@ -60,6 +94,10 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
             }
             editingNoteId = null
         }
+    }
+
+    fun collapseAll() {
+        expandedNoteId = null
     }
 
     fun toggleMenu(noteId: String) {
@@ -88,6 +126,9 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         notes.removeAt(index)
         storage.saveNotes(notes)
         activeMenuNoteId = null
+        if (expandedNoteId == deletedNote.id) {
+            expandedNoteId = null
+        }
         return deletedNote to index
     }
 
@@ -97,7 +138,6 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
         storage.saveNotes(notes)
     }
 
-    // Вызывается при сворачивании приложения, чтобы не потерять текущий ввод
     fun saveOnBackground() {
         if (editingNoteId != null) {
             storage.saveNotes(notes)
