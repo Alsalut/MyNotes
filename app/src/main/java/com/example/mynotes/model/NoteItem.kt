@@ -1,6 +1,4 @@
-package com.example.mynotes
-
-// Модель данных
+package com.example.mynotes.model
 
 import java.util.UUID
 

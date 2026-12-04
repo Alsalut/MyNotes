@@ -1,8 +1,7 @@
-package com.example.mynotes
+package com.example.mynotes.ui.components
 
-// Внешний вид одного блока и его меню
+// без тяжелых иконок, использует локальный вектор CopyIcon
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -17,12 +16,12 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,20 +36,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.mynotes.model.NoteItem
+import com.example.mynotes.ui.theme.CardOverlayActive
+import com.example.mynotes.ui.theme.CardOverlayDefault
+import com.example.mynotes.ui.theme.CardOverlayDragging
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NoteCard(
     index: Int,
@@ -59,8 +62,6 @@ fun NoteCard(
     isEditing: Boolean,
     isDragging: Boolean,
     modifier: Modifier = Modifier,
-    textYellow: Color,
-    textRed: Color,
     onCardClick: () -> Unit,
     onCardLongClick: () -> Unit,
     onDragStart: () -> Unit,
@@ -76,6 +77,21 @@ fun NoteCard(
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val coroutineScope = rememberCoroutineScope()
 
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val errorColor = MaterialTheme.colorScheme.error
+
+    val cardBackground = when {
+        isDragging -> CardOverlayDragging
+        isMenuOpen || isEditing -> CardOverlayActive
+        else -> CardOverlayDefault
+    }
+
+    val borderColor = when {
+        isDragging || isMenuOpen -> primaryColor
+        isEditing -> primaryColor.copy(alpha = 0.5f)
+        else -> Color.Transparent
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -85,28 +101,10 @@ fun NoteCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .background(
-                    Color.White.copy(
-                        alpha = when {
-                            isDragging -> 0.22f
-                            isMenuOpen || isEditing -> 0.14f
-                            else -> 0.06f
-                        }
-                    )
-                )
-                .border(
-                    width = 1.dp,
-                    color = when {
-                        isDragging || isMenuOpen -> textYellow
-                        isEditing -> textYellow.copy(alpha = 0.5f)
-                        else -> Color.Transparent
-                    },
-                    shape = RoundedCornerShape(10.dp)
-                )
+                .background(cardBackground)
+                .border(width = 1.dp, color = borderColor, shape = RoundedCornerShape(10.dp))
                 .pointerInput(note.id) {
-                    detectTapGestures(
-                        onTap = { onCardClick() }
-                    )
+                    detectTapGestures(onTap = { onCardClick() })
                 }
                 .pointerInput(note.id) {
                     detectDragGesturesAfterLongPress(
@@ -119,30 +117,22 @@ fun NoteCard(
                             change.consume()
                             onDrag(dragAmount.y)
                         },
-                        onDragEnd = {
-                            onDragEnd()
-                        },
-                        onDragCancel = {
-                            onDragEnd()
-                        }
+                        onDragEnd = onDragEnd,
+                        onDragCancel = onDragEnd
                     )
                 }
                 .padding(14.dp),
             verticalAlignment = Alignment.Top
         ) {
-            // Автоматический номер заметки
             Text(
                 text = "${index + 1}.",
-                color = textYellow.copy(alpha = 0.7f),
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
+                color = primaryColor.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(end = 10.dp)
             )
 
-            // Поле ввода или обычный текст
             if (isEditing) {
                 val focusRequester = remember { FocusRequester() }
-
                 var textFieldValue by remember {
                     mutableStateOf(
                         TextFieldValue(
@@ -163,7 +153,7 @@ fun NoteCard(
 
                 LaunchedEffect(Unit) {
                     focusRequester.requestFocus()
-                    delay(150)
+                    delay(150.milliseconds)
                     bringIntoViewRequester.bringIntoView()
                 }
 
@@ -185,59 +175,91 @@ fun NoteCard(
                     modifier = Modifier
                         .weight(1f)
                         .focusRequester(focusRequester),
-                    textStyle = TextStyle(
-                        color = textYellow,
-                        fontSize = 18.sp
-                    ),
-                    cursorBrush = SolidColor(textRed)
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = primaryColor),
+                    cursorBrush = SolidColor(errorColor)
                 )
             } else {
                 Text(
                     text = note.text.ifEmpty { "Нажмите, чтобы ввести текст..." },
-                    color = if (note.text.isEmpty()) textYellow.copy(alpha = 0.4f) else textYellow,
-                    fontSize = 18.sp,
+                    color = if (note.text.isEmpty()) primaryColor.copy(alpha = 0.4f) else primaryColor,
+                    style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f)
                 )
             }
         }
 
-        // Всплывающее меню со значками (Копировать, Поделиться, Удалить)
         DropdownMenu(
             expanded = isMenuOpen,
             onDismissRequest = onDismissMenu,
-            containerColor = Color(0xFF2B2B2B)
+            containerColor = MaterialTheme.colorScheme.surface
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // 1. Копировать
                 IconButton(onClick = onCopy) {
                     Icon(
-                        imageVector = Icons.Default.ContentCopy,
+                        imageVector = CopyIcon,
                         contentDescription = "Копировать",
-                        tint = textYellow
+                        tint = primaryColor
                     )
                 }
-
-                // 2. Поделиться
                 IconButton(onClick = onShare) {
                     Icon(
                         imageVector = Icons.Default.Share,
                         contentDescription = "Поделиться",
-                        tint = textYellow
+                        tint = primaryColor
                     )
                 }
-
-                // 3. Удалить
                 IconButton(onClick = onDelete) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "Удалить",
-                        tint = textRed
+                        tint = errorColor
                     )
                 }
             }
         }
     }
+}
+
+private val CopyIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "ContentCopy",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(
+            fill = SolidColor(Color.Black),
+            pathFillType = PathFillType.NonZero
+        ) {
+            moveTo(16f, 1f)
+            horizontalLineTo(4f)
+            curveTo(2.9f, 1f, 2f, 1.9f, 2f, 3f)
+            verticalLineTo(17f)
+            horizontalLineTo(4f)
+            verticalLineTo(3f)
+            horizontalLineTo(16f)
+            verticalLineTo(1f)
+            close()
+            moveTo(19f, 5f)
+            horizontalLineTo(8f)
+            curveTo(6.9f, 5f, 6f, 5.9f, 6f, 7f)
+            verticalLineTo(21f)
+            curveTo(6f, 22.1f, 6.9f, 23f, 8f, 23f)
+            horizontalLineTo(19f)
+            curveTo(20.1f, 23f, 21f, 22.1f, 21f, 21f)
+            verticalLineTo(7f)
+            curveTo(21f, 5.9f, 20.1f, 5f, 19f, 5f)
+            close()
+            moveTo(19f, 21f)
+            horizontalLineTo(8f)
+            verticalLineTo(7f)
+            horizontalLineTo(19f)
+            verticalLineTo(21f)
+            close()
+        }
+    }.build()
 }

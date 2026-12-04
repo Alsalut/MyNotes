@@ -1,9 +1,10 @@
-package com.example.mynotes
+package com.example.mynotes.data
 
 // Работа с памятью
 
 import android.content.Context
 import androidx.core.content.edit
+import com.example.mynotes.model.NoteItem
 import org.json.JSONArray
 import org.json.JSONObject
 
